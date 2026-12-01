@@ -1,0 +1,12 @@
+{
+  "name": "Só Resenha",
+  "short_name": "Só Resenha",
+  "description": "Hub privado da galera",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101014",
+  "theme_color": "#101014",
+  "icons": [
+    { "src": "/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
