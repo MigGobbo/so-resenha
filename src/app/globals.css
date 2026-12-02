@@ -141,9 +141,7 @@ button { cursor: pointer; }
 .secondary-button { min-height: 42px; border: 1px solid var(--line); border-radius: 10px; padding: 0 15px; background: transparent; color: white; }
 .saved-pill { height: 38px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
 .pad-panel { min-height: 520px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: #18181f; }
-.pad-toolbar { height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-bottom: 1px solid var(--line); }
-.pad-toolbar div { display: flex; gap: 5px; }
-.pad-toolbar button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); }
+.pad-toolbar { height: 54px; display: flex; align-items: center; padding: 0 18px; border-bottom: 1px solid var(--line); }
 .pad-panel textarea { width: 100%; min-height: 466px; resize: vertical; border: 0; outline: 0; padding: 28px; background: transparent; color: var(--text); line-height: 1.8; }
 .agenda-row { grid-template-columns: 28px 1fr 72px; }
 .agenda-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }

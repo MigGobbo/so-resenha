@@ -425,7 +425,7 @@ function Pad({ branches, onChange }: { branches: PadBranch[]; onChange: (branche
         <div className="branch-list">{branches.map((branch) => <button key={branch.id} className={branch.id === activeId ? "active" : ""} onClick={() => setActiveId(branch.id)}><GitBranch size={15} /> {branch.name}{branch.id !== "main" && <span role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); deleteBranch(branch.id); }} onKeyDown={(event) => event.key === "Enter" && deleteBranch(branch.id)}><Trash2 size={13} /></span>}</button>)}</div>
         <button className="primary-button compact" onClick={() => setBranchModalOpen(true)}><Plus size={16} /> Nova branch</button>
       </div>
-      <section className="pad-panel"><div className="pad-toolbar"><strong>{activeBranch.name}</strong><div><button>B</button><button>I</button><button>≡</button></div></div><textarea value={activeBranch.content} onChange={(event) => updateBranch(event.target.value)} placeholder={"Comece a escrever a resenha...\n\nSugestão: bora decidir o rolê?"} /></section>
+      <section className="pad-panel"><div className="pad-toolbar"><strong>{activeBranch.name}</strong></div><textarea value={activeBranch.content} onChange={(event) => updateBranch(event.target.value)} placeholder={"Comece a escrever a resenha...\n\nSugestão: bora decidir o rolê?"} /></section>
       {branchModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <section className="modal-card branch-modal">
