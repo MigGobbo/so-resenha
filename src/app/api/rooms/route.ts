@@ -26,6 +26,56 @@ type EduPageHttpResponse = {
 const timetableOrigin = "https://ifc-camboriu.edupage.org";
 const timetableHost = "ifc-camboriu.edupage.org";
 const timetableUserAgent = "SoResenha/1.0 (https://so-resenha.vercel.app/)";
+const connectionTimeoutMs = 3_000;
+const retryDelayMs = 250;
+
+function waitForConnection(client: ClientHttp2Session) {
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      client.off("connect", onConnect);
+      client.off("error", onError);
+    };
+    const onConnect = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      client.destroy();
+      const error = Object.assign(new Error("A conexão com o EduPage excedeu o tempo limite."), {
+        code: "ETIMEDOUT",
+      });
+      reject(error);
+    }, connectionTimeoutMs);
+
+    client.once("connect", onConnect);
+    client.once("error", onError);
+  });
+}
+
+function isTemporaryNetworkError(error: unknown) {
+  const temporaryCodes = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN"]);
+  const visited = new Set<unknown>();
+  let current: unknown = error;
+
+  while (current instanceof Error && !visited.has(current)) {
+    visited.add(current);
+    if ("code" in current && typeof current.code === "string" && temporaryCodes.has(current.code)) return true;
+    if (/ETIMEDOUT|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/.test(current.message)) return true;
+    current = "cause" in current ? current.cause : undefined;
+  }
+
+  return false;
+}
+
+function delay(milliseconds: number) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
 
 function requestHttp2(
   client: ClientHttp2Session,
@@ -123,9 +173,11 @@ async function requestEduPage(
   return payload.r;
 }
 
-async function loadTimetable() {
+async function loadTimetableAttempt() {
   const client = connect(timetableOrigin);
   try {
+    await waitForConnection(client);
+
     const cookies = new Map<string, string>();
     const bootstrapResponse = await requestHttp2(client, "GET", "/timetable/", {
       accept: "text/html",
@@ -156,6 +208,19 @@ async function loadTimetable() {
   } finally {
     client.close();
   }
+}
+
+async function loadTimetable() {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await loadTimetableAttempt();
+    } catch (error) {
+      if (attempt === 1 || !isTemporaryNetworkError(error)) throw error;
+      await delay(retryDelayMs);
+    }
+  }
+
+  throw new Error("Não foi possível conectar ao EduPage.");
 }
 
 function rowsFor(tables: EduPageTable[], id: string) {
@@ -225,6 +290,14 @@ export async function GET() {
       occupied: Array.from(occupied),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (isTemporaryNetworkError(error)) {
+      console.error("Falha temporária ao conectar ao EduPage:", error);
+      return NextResponse.json(
+        { error: "O EduPage está temporariamente indisponível. Tente novamente em alguns instantes." },
+        { status: 502 },
+      );
+    }
+
     const message = error instanceof Error ? error.message : "Não foi possível consultar a grade do EduPage.";
     return NextResponse.json({ error: message }, { status: 502 });
   }
