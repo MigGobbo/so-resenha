@@ -33,7 +33,7 @@ Abra http://localhost:3000.
 O deploy usa GitHub, Vercel Hobby e Supabase Free. Não é necessário contratar serviços pagos.
 
 1. Crie um projeto Supabase no plano Free e execute `supabase/schema.sql` no SQL Editor.
-2. Em **Project Settings → API**, copie a Project URL e a chave `service_role` para uso apenas como variáveis de ambiente do servidor. Nunca use prefixo `NEXT_PUBLIC_` nessas variáveis.
+2. Em **Project Settings → API Keys**, copie a **Project URL** e a **Secret key** (`sb_secret_...`) para uso apenas como variável de ambiente do servidor. Não use a Publishable key no servidor e nunca use prefixo `NEXT_PUBLIC_` nessas variáveis.
 3. Crie um repositório **privado** no GitHub e envie o código, sem `.env.local`, `.env` ou qualquer chave.
 4. Importe esse repositório na Vercel e escolha o plano Hobby.
 5. Em **Project Settings → Environment Variables**, cadastre:
@@ -43,11 +43,11 @@ O deploy usa GitHub, Vercel Hobby e Supabase Free. Não é necessário contratar
    | `APP_SHARED_PASSWORD` | Senha longa que a turma usará para entrar |
    | `APP_SESSION_SECRET` | Segredo aleatório de pelo menos 32 caracteres |
    | `SUPABASE_URL` | Project URL do Supabase |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Chave `service_role` do Supabase |
+   | `SUPABASE_SECRET_KEY` | Secret key `sb_secret_...` do Supabase |
 
 6. Faça o deploy e teste login, agenda, resenhas, confirmações, ResenhaPad e salas livres no endereço Vercel.
 
-O login é validado no servidor e a sessão usa cookie `HttpOnly`, `Secure` em produção e `SameSite=Strict`. As rotas de dados também verificam a sessão. O banco bloqueia acesso direto pelas chaves `anon` e `authenticated`; somente o servidor acessa o estado compartilhado. Não publique a chave `service_role`, a senha da turma nem o segredo de sessão.
+O login é validado no servidor e a sessão usa cookie `HttpOnly`, `Secure` em produção e `SameSite=Strict`. As rotas de dados também verificam a sessão. O banco bloqueia acesso direto por chaves públicas; somente o servidor acessa o estado compartilhado. A Secret key do Supabase dá acesso elevado e nunca deve ser publicada. Não publique essa chave, a senha da turma nem o segredo de sessão.
 
 ## Dados compartilhados
 
