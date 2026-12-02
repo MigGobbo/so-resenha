@@ -1,39 +1,164 @@
+import { connect, type ClientHttp2Session, type IncomingHttpHeaders } from "node:http2";
 import { NextResponse } from "next/server";
 import { hasValidSession } from "@/lib/session";
 
 type TableRow = Record<string, unknown>;
+type EduPageTable = { id: string; data_rows?: TableRow[] };
 type EduPageResponse = {
+  reload?: boolean;
   r?: {
     regular?: {
       default_num?: string;
       timetables?: { tt_num?: string; datefrom?: string }[];
     };
     dbiAccessorRes?: {
-      tables?: { id: string; data_rows?: TableRow[] }[];
+      tables?: EduPageTable[];
     };
   };
 };
 
-const timetableUrl = "https://ifc-camboriu.edupage.org/timetable/server";
+type EduPageHttpResponse = {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: string;
+};
 
-async function requestEduPage(fileName: string, functionName: string, args: unknown[]) {
-  const response = await fetch(`${timetableUrl}/${fileName}.js?__func=${functionName}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ __args: args, __gsh: "00000000" }),
-    cache: "no-store",
+const timetableOrigin = "https://ifc-camboriu.edupage.org";
+const timetableHost = "ifc-camboriu.edupage.org";
+const timetableUserAgent = "SoResenha/1.0 (https://so-resenha.vercel.app/)";
+
+function requestHttp2(
+  client: ClientHttp2Session,
+  method: "GET" | "POST",
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<EduPageHttpResponse> {
+  return new Promise((resolve, reject) => {
+    const request = client.request({
+      ":method": method,
+      ":scheme": "https",
+      ":authority": timetableHost,
+      ":path": path,
+      ...headers,
+    });
+    const chunks: Buffer[] = [];
+    let responseHeaders: IncomingHttpHeaders | undefined;
+
+    request.on("response", (incomingHeaders) => {
+      responseHeaders = incomingHeaders;
+    });
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.once("error", reject);
+    request.once("end", () => {
+      if (!responseHeaders || typeof responseHeaders[":status"] !== "number") {
+        reject(new Error("O EduPage não informou o status da resposta."));
+        return;
+      }
+
+      resolve({
+        status: responseHeaders[":status"],
+        headers: responseHeaders,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+    });
+
+    if (body === undefined) request.end();
+    else request.end(body);
   });
+}
 
-  if (!response.ok) {
+function updateCookies(cookies: Map<string, string>, headers: IncomingHttpHeaders) {
+  for (const setCookie of headers["set-cookie"] || []) {
+    const pair = setCookie.split(";", 1)[0];
+    const separator = pair.indexOf("=");
+    if (separator <= 0) continue;
+
+    const name = pair.slice(0, separator).trim();
+    const value = pair.slice(separator + 1).trim();
+    if (value) cookies.set(name, value);
+    else cookies.delete(name);
+  }
+}
+
+async function requestEduPage(
+  client: ClientHttp2Session,
+  cookies: Map<string, string>,
+  fileName: string,
+  functionName: string,
+  args: unknown[],
+) {
+  const body = JSON.stringify({ __args: args, __gsh: "00000000" });
+  const response = await requestHttp2(
+    client,
+    "POST",
+    `/timetable/server/${fileName}.js?__func=${functionName}`,
+    {
+      accept: "*/*",
+      "content-type": "application/json; charset=UTF-8",
+      "content-length": String(Buffer.byteLength(body)),
+      origin: timetableOrigin,
+      referer: `${timetableOrigin}/`,
+      "user-agent": timetableUserAgent,
+      ...(cookies.size ? { cookie: Array.from(cookies, ([name, value]) => `${name}=${value}`).join("; ") } : {}),
+    },
+    body,
+  );
+
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(`EduPage respondeu com status ${response.status}.`);
   }
 
-  const payload = await response.json() as EduPageResponse;
+  updateCookies(cookies, response.headers);
+
+  let payload: EduPageResponse;
+  try {
+    payload = JSON.parse(response.body) as EduPageResponse;
+  } catch {
+    throw new Error("O EduPage retornou uma resposta inválida.");
+  }
+
+  if (payload.reload) throw new Error("O EduPage solicitou recarregar a sessão da grade.");
   if (!payload.r) throw new Error("A resposta do EduPage não contém dados da grade.");
   return payload.r;
 }
 
-function rowsFor(tables: { id: string; data_rows?: TableRow[] }[], id: string) {
+async function loadTimetable() {
+  const client = connect(timetableOrigin);
+  try {
+    const cookies = new Map<string, string>();
+    const bootstrapResponse = await requestHttp2(client, "GET", "/timetable/", {
+      accept: "text/html",
+      "user-agent": timetableUserAgent,
+    });
+    if (bootstrapResponse.status < 200 || bootstrapResponse.status >= 300) {
+      throw new Error(`EduPage respondeu com status ${bootstrapResponse.status} ao iniciar a sessão.`);
+    }
+    updateCookies(cookies, bootstrapResponse.headers);
+
+    const timetableInfo = await requestEduPage(client, cookies, "ttviewer", "getTTViewerData", [
+      null,
+      new Date().getFullYear(),
+    ]);
+    const regular = timetableInfo.regular;
+    const timetableNumber = regular?.default_num;
+    if (!timetableNumber) throw new Error("O EduPage não informou uma grade regular ativa.");
+
+    const currentTimetable = regular.timetables?.find((item) => item.tt_num === timetableNumber);
+    const timetableData = await requestEduPage(client, cookies, "regulartt", "regularttGetData", [
+      null,
+      timetableNumber,
+    ]);
+    const tables = timetableData.dbiAccessorRes?.tables;
+    if (!tables) throw new Error("A resposta do EduPage não contém os dados das salas.");
+
+    return { validFrom: currentTimetable?.datefrom || null, tables };
+  } finally {
+    client.close();
+  }
+}
+
+function rowsFor(tables: EduPageTable[], id: string) {
   return tables.find((table) => table.id === id)?.data_rows || [];
 }
 
@@ -43,16 +168,7 @@ export async function GET() {
   }
 
   try {
-    const timetableInfo = await requestEduPage("ttviewer", "getTTViewerData", [null, new Date().getFullYear()]);
-    const regular = timetableInfo.regular;
-    const timetableNumber = regular?.default_num;
-    if (!timetableNumber) throw new Error("O EduPage não informou uma grade regular ativa.");
-
-    const currentTimetable = regular.timetables?.find((item) => item.tt_num === timetableNumber);
-    const timetableData = await requestEduPage("regulartt", "regularttGetData", [null, timetableNumber]);
-    const tables = timetableData.dbiAccessorRes?.tables;
-    if (!tables) throw new Error("A resposta do EduPage não contém os dados das salas.");
-
+    const { validFrom, tables } = await loadTimetable();
     const rooms = rowsFor(tables, "classrooms")
       .map((room) => {
         const match = String(room.name || "").match(/^SL\s*([FJ])\s*[- ]?\s*(\d+)/i);
@@ -101,8 +217,8 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      source: "https://ifc-camboriu.edupage.org/timetable/",
-      validFrom: currentTimetable?.datefrom || null,
+      source: `${timetableOrigin}/timetable/`,
+      validFrom,
       rooms,
       days,
       periods,
